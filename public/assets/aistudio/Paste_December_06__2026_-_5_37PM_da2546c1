@@ -1,0 +1,920 @@
+import turtle
+import tkinter
+import colorsys
+import math
+import random
+import time
+
+random.seed(7)
+TILT = 0.45
+
+# ---------- settings you can tweak ----------
+W, H = 1000, 640
+GY = 45                  # moves the galaxy up/down on the screen
+ZOOM_START = 0.9         # main galaxy size while forming
+ZOOM_END = 0.45          # main galaxy size at the end
+GALAXY_TIME = 7.0        # seconds for the stars to form the galaxy
+TEXT_START = 0.6         # phrase starts when the galaxy is this far formed (0 to 1)
+TEXT_TIME = 9.0          # seconds for the phrase to form
+PAUSE = 0.5              # short rest before zooming out
+ZOOM_TIME = 6.0          # seconds for the zoom-out
+SWIRL = 2.5              # how much the stars swirl while forming the galaxy
+S = 3.6                  # distance between star-dots in letters
+DOT = 2.8                # size of each letter star
+LINE_H = 11 * S + 8      # space between text lines
+TEXT_Y = -205            # vertical center of the text block
+DUR = 0.28               # how long each letter star flies (0 to 1)
+
+N_FAR_GALAXIES = 45      # faraway galaxies shown when zoomed out
+N_EXTRA_STARS = 350      # extra tiny stars shown when zoomed out
+N_CLUSTER = 280          # stars in the blue cluster
+
+# 360 view settings
+SKY_STARS = 700          # stars all around you
+SKY_BAND = 400           # stars in the Milky Way band
+DRIFT = 0.002            # slow auto-turn speed (0 = no drifting)
+
+# solar system settings
+SUN_AT = (1.3, 0.2)      # where it sits: (turn right, look up) in radians
+SS_DIST = 3.0            # how far away it is
+INCL = 1.0               # how much the orbits tilt toward you
+ROLL = 0.3               # turns the whole system a bit
+EARTH_YEAR = 20.0        # seconds Earth needs to circle the Sun (smaller = faster)
+SHOW_LABELS = True       # planet names on/off
+SUN_R = 0.06             # size of the Sun
+
+# name, orbit radius, planet size, lit color, dark color, years per orbit, has ring
+PLANETS = [
+    ("Mercury", 0.13, 0.007, "#b5afa8", "#4a4743", 0.24, False),
+    ("Venus",   0.20, 0.012, "#ecd3a3", "#6e5f45", 0.62, False),
+    ("Earth",   0.29, 0.013, "#4f8fe8", "#12294f", 1.00, False),
+    ("Mars",    0.38, 0.010, "#d2643f", "#5a2616", 1.88, False),
+    ("Jupiter", 0.56, 0.038, "#dcb98f", "#5e4a36", 11.86, False),
+    ("Saturn",  0.72, 0.031, "#e8d6a0", "#665a3c", 29.5, True),
+    ("Uranus",  0.86, 0.020, "#a8e6ea", "#3d6468", 84.0, False),
+    ("Neptune", 1.00, 0.019, "#4f74e8", "#172a66", 164.8, False),
+]
+# (size compared to the Sun, color) from the outer glow to the bright center
+SUN_LAYERS = [(3.4, "#1c1206"), (2.5, "#33200a"), (1.8, "#5e3a0e"),
+              (1.35, "#b8761a"), (1.0, "#ffcf5a"), (0.7, "#fff2bd")]
+RING_COL = "#c9b78a"
+RING_N = 40
+
+SUN_F = (math.sin(SUN_AT[0]) * math.cos(SUN_AT[1]),
+         math.sin(SUN_AT[1]),
+         math.cos(SUN_AT[0]) * math.cos(SUN_AT[1]))
+
+PHRASE = [
+    "if i could hang a star,",
+    "each time you crossed my mind,",
+    "the cosmos would be jealous",
+    "of the galaxy i'd design",
+]
+
+# ---------- tiny dot-font (5 wide x 9 tall, '#' = star) ----------
+GLYPHS = {
+    "I": "#####/..#../..#../..#../..#../..#../#####/...../.....",
+    "f": "..##./.#.../####./.#.../.#.../.#.../.#.../...../.....",
+    "i": "..#../...../.##../..#../..#../..#../.###./...../.....",
+    "c": "...../...../.###./#..../#..../#..../.###./...../.....",
+    "o": "...../...../.###./#...#/#...#/#...#/.###./...../.....",
+    "u": "...../...../#...#/#...#/#...#/#..##/.##.#/...../.....",
+    "l": ".##../..#../..#../..#../..#../..#../.###./...../.....",
+    "d": "....#/....#/.####/#...#/#...#/#...#/.####/...../.....",
+    "h": "#..../#..../#.##./##..#/#...#/#...#/#...#/...../.....",
+    "a": "...../...../.###./....#/.####/#...#/.####/...../.....",
+    "n": "...../...../#.##./##..#/#...#/#...#/#...#/...../.....",
+    "g": "...../...../.####/#...#/#...#/#...#/.####/....#/.###.",
+    "s": "...../...../.####/#..../.###./....#/####./...../.....",
+    "t": ".#.../.#.../####./.#.../.#.../.#.../..##./...../.....",
+    "r": "...../...../#.##./##..#/#..../#..../#..../...../.....",
+    "e": "...../...../.###./#...#/#####/#..../.###./...../.....",
+    "m": "...../...../##.#./#.#.#/#.#.#/#.#.#/#.#.#/...../.....",
+    "y": "...../...../#...#/#...#/#...#/.####/....#/...#./.##..",
+    "w": "...../...../#...#/#...#/#.#.#/#.#.#/.#.#./...../.....",
+    "b": "#..../#..../####./#...#/#...#/#...#/####./...../.....",
+    "j": "...#./...../..##./...#./...#./...#./...#./#..#./.##..",
+    "x": "...../...../#...#/.#.#./..#../.#.#./#...#/...../.....",
+    ",": "...../...../...../...../...../...../..#../..#../.#...",
+    "'": "..#../..#../.#.../...../...../...../...../...../.....",
+}
+
+# ---------- screen and canvas ----------
+screen = turtle.Screen()
+screen.setup(W, H)
+screen.bgcolor("#03030b")
+cv = screen.getcanvas()      # we draw straight on this canvas (much faster)
+
+def hexcol(c):
+    if isinstance(c, str):
+        return c
+    return "#%02x%02x%02x" % tuple(int(v * 255) for v in c)
+
+def to_rgb(c):
+    if isinstance(c, str):
+        if c.startswith("#") and len(c) == 7:
+            return tuple(int(c[i:i + 2], 16) / 255 for i in (1, 3, 5))
+        return (1.0, 1.0, 1.0)
+    return tuple(c)
+
+def dot(x, y, size, color, tag="", state="normal"):
+    # turtle y goes up, canvas y goes down, so we flip y
+    r = size / 2
+    return cv.create_oval(x - r, -y - r, x + r, -y + r,
+                          fill=hexcol(color), outline="", tags=tag,
+                          state=state)
+
+def warm(v):
+    return colorsys.hsv_to_rgb(0.11, 0.4, v)
+
+def star_col(kind="field", v=1.0):
+    # real star colors: blue-white (young), yellow-orange (old), pink (new stars forming)
+    if kind == "young":
+        h, s = random.choice([(0.60, 0.35), (0.62, 0.25), (0.58, 0.15), (0.0, 0.0)])
+    elif kind == "old":
+        h, s = random.choice([(0.10, 0.45), (0.08, 0.55), (0.12, 0.30), (0.06, 0.60)])
+    elif kind == "hii":
+        h, s = 0.93, 0.45
+    else:
+        h, s = random.choice([(0.0, 0.0)] * 3 + [(0.6, 0.2)] * 2 +
+                             [(0.12, 0.25)] * 3 + [(0.07, 0.5)] * 2 + [(0.03, 0.55)])
+    return colorsys.hsv_to_rgb(h, s, v)
+
+def place(x, y):
+    y *= 0.55
+    c, s = math.cos(TILT), math.sin(TILT)
+    return x * c - y * s, x * s + y * c
+
+# ---------- small 3D helpers ----------
+def cross(a, b):
+    return (a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0])
+
+def lin(*pairs):
+    # adds up (number, vector) pairs, for example lin((2, v1), (3, v2))
+    return tuple(sum(k * v[i] for k, v in pairs) for i in range(3))
+
+# ---------- mouse and keyboard ----------
+clicked = False          # True after the first click -> go to 360 view
+explore = False          # True while we are in the 360 view
+dragging = False
+last = [0, 0]
+yaw = 0.0
+pitch = 0.0
+goto = None              # (yaw, pitch) the camera is gliding to
+PIN_F = 520.0            # zoom of the 360 view at the start (used for pinning)
+FOCAL = PIN_F            # current zoom of the 360 view
+
+def on_press(e):
+    global clicked, dragging, goto
+    clicked = True
+    dragging = True
+    if explore:
+        goto = None
+    last[0], last[1] = e.x, e.y
+
+def on_release(e):
+    global dragging
+    dragging = False
+
+def on_move(e):
+    global yaw, pitch
+    if explore and dragging:
+        yaw -= (e.x - last[0]) * 0.005
+        pitch += (e.y - last[1]) * 0.005
+        pitch = max(-1.45, min(1.45, pitch))
+    last[0], last[1] = e.x, e.y
+
+def on_wheel(e):
+    global FOCAL
+    if not explore:
+        return
+    up = (getattr(e, "delta", 0) > 0) or (getattr(e, "num", 0) == 4)
+    FOCAL *= 1.1 if up else 0.9
+    FOCAL = max(250.0, min(1500.0, FOCAL))
+
+def on_key(e):
+    global goto
+    if not explore:
+        return
+    k = e.keysym.lower()
+    if k == "s":
+        goto = (SUN_AT[0], SUN_AT[1])      # fly to the solar system
+    elif k == "g":
+        goto = (0.0, 0.0)                  # fly back to the galaxy and phrase
+
+cv.bind("<ButtonPress-1>", on_press)
+cv.bind("<ButtonRelease-1>", on_release)
+cv.bind("<B1-Motion>", on_move)
+cv.bind("<MouseWheel>", on_wheel)
+cv.bind("<Button-4>", on_wheel)
+cv.bind("<Button-5>", on_wheel)
+cv.winfo_toplevel().bind("<Key>", on_key)
+
+# ---------- the main galaxy (stored as data first) ----------
+gal = []      # (x, y, size, color) final spot of every galaxy star
+
+def add(pt, size, color):
+    gal.append((pt[0], pt[1], size, color))
+
+def spiral(count):
+    # two spiral arms (like the Milky Way) plus stars between the arms
+    for _ in range(count):
+        r = 14 + 285 * random.random() ** 1.5
+        d = r / 300
+        if random.random() < 0.8:                      # star on an arm
+            arm = random.randint(0, 1)
+            a = arm * math.pi + 2.9 * math.log(1 + r / 35)
+            s = 4 + r * 0.09
+            x = r * math.cos(a) + random.gauss(0, s)
+            y = r * math.sin(a) + random.gauss(0, s)
+            roll = random.random()
+            if d < 0.2:
+                kind = "old"
+            elif roll < 0.12:
+                kind = "hii"
+            elif roll < 0.6:
+                kind = "young"
+            else:
+                kind = "field"
+            v = random.uniform(0.65, 1)
+        else:                                          # star between the arms
+            a = random.uniform(0, 6.283)
+            x, y = r * math.cos(a), r * math.sin(a)
+            kind = "old" if random.random() < 0.6 else "field"
+            v = random.uniform(0.5, 0.85)
+        add(place(x, y), random.choice([2, 2, 2, 3, 3, 4]), star_col(kind, v))
+
+def bulge(count):
+    for _ in range(count):
+        r = abs(random.gauss(0, 32))
+        a = random.uniform(0, 6.283)
+        add(place(r * math.cos(a), r * math.sin(a)),
+            random.choice([2, 2, 3, 3, 4]), star_col("old", random.uniform(0.7, 1)))
+
+def sparkle():
+    for _ in range(35):
+        r = random.gauss(0, 150)
+        a = random.uniform(0, 6.283)
+        add(place(r * math.cos(a), r * math.sin(a)),
+            random.randint(4, 6), star_col("young", 1.0))
+
+spiral(1500)
+bulge(450)
+sparkle()
+
+# ---------- background stars (drawn once) ----------
+for _ in range(170):
+    x = random.randint(-W // 2, W // 2)
+    y = random.randint(-H // 2, H // 2)
+    dot(x, y, random.choice([1, 1, 1, 2, 2, 3]), star_col("field", random.uniform(0.5, 1)))
+
+# ---------- deep space layer (hidden now, appears during zoom-out) ----------
+deep = []     # (when it appears 0..1, [canvas items])
+
+def oval_shape(cx, cy, a, b, ang, color):
+    # a rotated oval (a faraway galaxy seen from the side)
+    pts = []
+    for k in range(16):
+        t = 2 * math.pi * k / 16
+        px, py = a * math.cos(t), b * math.sin(t)
+        pts.append(cx + px * math.cos(ang) - py * math.sin(ang))
+        pts.append(-(cy + px * math.sin(ang) + py * math.cos(ang)))
+    return cv.create_polygon(pts, fill=hexcol(color), outline="",
+                             smooth=True, state="hidden")
+
+def far_galaxies(count):
+    made = 0
+    while made < count:
+        x = random.uniform(-W / 2 + 20, W / 2 - 20)
+        y = random.uniform(-H / 2 + 20, H / 2 - 20)
+        if abs(x) < 345 and y < -150:            # keep the text area clear
+            continue
+        big = random.random() < 0.12
+        a = random.uniform(10, 17) if big else random.uniform(3, 8)
+        b = a * random.uniform(0.3, 0.7)
+        ang = random.uniform(0, math.pi)
+        hue = random.choice([0.08, 0.1, 0.12, 0.6])
+        outer = colorsys.hsv_to_rgb(hue, 0.3, 0.4)
+        inner = colorsys.hsv_to_rgb(hue, 0.1, 0.95)
+        ids = [oval_shape(x, y, a, b, ang, outer),
+               oval_shape(x, y, a * 0.45, b * 0.55, ang, inner)]
+        deep.append((random.uniform(0.05, 0.95), ids))
+        made += 1
+
+def blue_cluster(count):
+    cx, cy = 380, 150                            # upper right corner
+    for _ in range(count):
+        x = random.gauss(cx, 45)
+        y = random.gauss(cy, 55)
+        if abs(x) > W / 2 - 5 or abs(y) > H / 2 - 5:
+            continue
+        col = colorsys.hsv_to_rgb(random.uniform(0.55, 0.62),
+                                  random.uniform(0.3, 0.8),
+                                  random.uniform(0.6, 1))
+        item = dot(x, y, random.choice([1, 2, 2, 3]), col, state="hidden")
+        deep.append((random.uniform(0.2, 1.0), [item]))
+
+def extra_stars(count):
+    for _ in range(count):
+        x = random.uniform(-W / 2, W / 2)
+        y = random.uniform(-H / 2, H / 2)
+        item = dot(x, y, random.choice([1, 1, 2]),
+                   star_col("field", random.uniform(0.5, 1)), state="hidden")
+        deep.append((random.uniform(0.0, 1.0), [item]))
+
+far_galaxies(N_FAR_GALAXIES)
+blue_cluster(N_CLUSTER)
+extra_stars(N_EXTRA_STARS)
+deep.sort(key=lambda d: d[0])                    # earliest first
+deep_next = 0
+
+def reveal_deep(u):
+    # shows the hidden deep-space items whose time has come
+    global deep_next
+    while deep_next < len(deep) and deep[deep_next][0] <= u:
+        for item in deep[deep_next][1]:
+            cv.itemconfig(item, state="normal")
+        deep_next += 1
+
+# ---------- create the galaxy stars (they start scattered like normal stars) ----------
+glows = []    # (when it appears 0..1, canvas item): soft glow and bright center
+
+# (size, brightness): from the big dim glow to the small bright one
+GLOW_LAYERS = [(150, .05), (120, .08), (95, .12), (75, .17),
+               (58, .24), (44, .33), (32, .45), (22, .60)]
+for i, (size, v) in enumerate(GLOW_LAYERS):
+    glows.append((0.5 + i * 0.05,
+                  dot(0, GY, size * ZOOM_START, warm(v), "gal", "hidden")))
+
+ng = len(gal)
+gitems = []              # canvas item of each galaxy star
+gstart = []              # where each star starts (scattered on the screen)
+gend = []                # where it ends (its place in the galaxy)
+gsize = []
+gdelay = []              # each star leaves at a different time
+gcur = []                # where each star is right now
+gdone = [False] * ng
+GDUR = 0.6               # how long one star travels (of the galaxy time)
+
+for x, y, size, col in gal:
+    ex, ey = x * ZOOM_START, y * ZOOM_START + GY
+    sx = random.uniform(-W / 2, W / 2)
+    sy = random.uniform(-H / 2, H / 2)
+    sz = size * ZOOM_START
+    gitems.append(dot(sx, sy, sz, col, "gal"))
+    gstart.append((sx, sy))
+    gend.append((ex, ey))
+    gsize.append(sz)
+    gdelay.append(random.uniform(0, 1 - GDUR))
+    gcur.append((sx, sy))
+
+glows.append((0.92, dot(0, GY, 18 * ZOOM_START, "#fff3c4", "gal", "hidden")))
+glow_next = 0
+
+def update_galaxy(gp):
+    global glow_next
+    for i in range(ng):
+        if gdone[i]:
+            continue
+        p = (gp - gdelay[i]) / GDUR
+        if p <= 0:
+            continue
+        p = min(1, p)
+        e = p * p * (3 - 2 * p)                  # smooth start and end
+        sx, sy = gstart[i]
+        ex, ey = gend[i]
+        x = sx + (ex - sx) * e
+        y = sy + (ey - sy) * e
+        a = (1 - e) * SWIRL                      # swirl around the galaxy center
+        dx, dy = x, y - GY
+        c, s = math.cos(a), math.sin(a)
+        x = dx * c - dy * s
+        y = GY + dx * s + dy * c
+        r = gsize[i] / 2
+        cv.coords(gitems[i], x - r, -y - r, x + r, -y + r)
+        gcur[i] = (x, y)
+        if p >= 1:
+            gdone[i] = True
+    while glow_next < len(glows) and gp >= glows[glow_next][0]:
+        cv.itemconfig(glows[glow_next][1], state="normal")
+        glow_next += 1
+
+zoom_now = ZOOM_START
+
+def set_zoom(z):
+    # rescales the whole galaxy in one call (around the galaxy center)
+    global zoom_now
+    f = z / zoom_now
+    cv.scale("gal", 0, -GY, f, f)
+    zoom_now = z
+
+# ---------- text stars ----------
+def build_targets():
+    targets = []
+    y = TEXT_Y + len(PHRASE) * LINE_H / 2
+    for line in PHRASE:
+        cols = sum(3 if ch == " " else 6 for ch in line) - 1
+        x = -cols * S / 2
+        for ch in line:
+            if ch == " ":
+                x += 3 * S
+                continue
+            for r, row in enumerate(GLYPHS[ch].split("/")):
+                for c, cell in enumerate(row):
+                    if cell == "#":
+                        targets.append((x + c * S, y - r * S))
+            x += 6 * S
+        y -= LINE_H
+    return targets
+
+targets = build_targets()
+n = len(targets)
+text_stars = []
+src = []                                         # which galaxy star each letter star leaves from
+for i, (ex, ey) in enumerate(targets):
+    delay = i / n * (1 - DUR)                    # letters appear one by one
+    sign = random.choice([-1, 1])                # which way the path curves
+    flight = colorsys.hsv_to_rgb(random.random(), 0.65, 1)
+    fh = (0.95 + 0.25 * (ex + 300) / 600) % 1    # final soft pastel color
+    final = colorsys.hsv_to_rgb(fh, 0.22, 1)
+    text_stars.append((ex, ey, delay, sign, flight, final))
+    src.append(random.randrange(ng))
+
+items = [None] * n      # canvas object of each star (made when it starts)
+starts = [None] * n     # where each letter star started
+done = [False] * n      # True when a star has landed
+
+def update_text(g):
+    for i in range(n):
+        if done[i]:
+            continue
+        ex, ey, delay, sign, flight, final = text_stars[i]
+        p = (g - delay) / DUR
+        if p <= 0:
+            break                                # later stars haven't started
+        p = min(1, p)
+        if starts[i] is None:
+            starts[i] = gcur[src[i]]             # leaves from a star of the galaxy
+        sx, sy = starts[i]
+        e = 1 - (1 - p) ** 3                     # starts fast, lands softly
+        dx, dy = ex - sx, ey - sy
+        bend = 0.25 * sign * math.sin(math.pi * e)
+        x = sx + dx * e - dy * bend
+        y = sy + dy * e + dx * bend
+        col = tuple(flight[k] + (final[k] - flight[k]) * e for k in range(3))
+        r = (DOT + 2 * (1 - e)) / 2
+        if items[i] is None:
+            items[i] = dot(x, y, r * 2, col)
+        else:
+            cv.coords(items[i], x - r, -y - r, x + r, -y + r)
+            cv.itemconfig(items[i], fill=hexcol(col))
+        if p >= 1:
+            done[i] = True
+
+# ---------- camera (used by the 360 view and the solar system) ----------
+CY, SY, CP, SP = 1.0, 0.0, 1.0, 0.0
+
+def set_cam():
+    global CY, SY, CP, SP
+    CY, SY = math.cos(yaw), math.sin(yaw)
+    CP, SP = math.cos(pitch), math.sin(pitch)
+
+def project(x, y, z):
+    # turns a 3D point into camera space (x, y, depth)
+    x1 = x * CY - z * SY
+    z1 = x * SY + z * CY
+    return x1, y * CP - z1 * SP, y * SP + z1 * CP
+
+# ---------- the 360 cosmos ----------
+sky = []       # [x, y, z, radius, canvas item, is_hidden, base color]
+twink = []     # the stars that twinkle
+
+def unit_vector():
+    while True:
+        x, y, z = random.gauss(0, 1), random.gauss(0, 1), random.gauss(0, 1)
+        d = math.sqrt(x * x + y * y + z * z)
+        if d > 0.01:
+            return x / d, y / d, z / d
+
+def add_sky(x, y, z, size, color, twinkle=False):
+    item = dot(0, 0, size, color, state="hidden")
+    entry = [x, y, z, size / 2, item, True, to_rgb(color)]
+    sky.append(entry)
+    if twinkle:
+        twink.append(entry)
+
+def sky_star(x, y, z, size, color):
+    if size >= 3:                                  # bright stars get a soft glow
+        add_sky(x, y, z, size * 3, tuple(c * 0.22 for c in to_rgb(color)))
+    add_sky(x, y, z, size, color, True)
+
+def sky_galaxy(direction, scale, tilt1, tilt2, arm_count):
+    cxg, cyg, czg = direction[0] * 3, direction[1] * 3, direction[2] * 3
+    c1, s1 = math.cos(tilt1), math.sin(tilt1)
+    c2, s2 = math.cos(tilt2), math.sin(tilt2)
+
+    def put(x, y, z, size, color):
+        y, z = y * c1 - z * s1, y * s1 + z * c1      # tilt around x
+        x, y = x * c2 - y * s2, x * s2 + y * c2      # tilt around z
+        add_sky(cxg + x * scale, cyg + y * scale, czg + z * scale, size, color)
+
+    put(0, 0, 0, 26, warm(0.22))                       # soft glow in the middle
+    for _ in range(arm_count):
+        d = random.random()
+        r = 0.06 + d * 0.9
+        a = random.randint(0, 1) * math.pi + 2.9 * math.log(1 + r * 8)
+        s = 0.02 + r * 0.07
+        kind = "old" if d < 0.2 else random.choice(["young", "young", "field", "hii"])
+        put(r * math.cos(a) + random.gauss(0, s),
+            r * math.sin(a) + random.gauss(0, s),
+            random.gauss(0, 0.02),
+            random.choice([2, 2, 3]),
+            star_col(kind, random.uniform(0.6, 1)))
+    for _ in range(50):                                # warm bright core
+        put(random.gauss(0, 0.07), random.gauss(0, 0.07),
+            random.gauss(0, 0.03), random.choice([3, 4]),
+            star_col("old", random.uniform(0.7, 1)))
+    put(0, 0, 0, 12, "#fff3c4")
+
+def build_sky():
+    # stars all around
+    for _ in range(SKY_STARS):
+        x, y, z = unit_vector()
+        sky_star(x, y, z, random.choice([1, 1, 1, 2, 2, 3]),
+                 star_col("field", random.uniform(0.5, 1)))
+    # Milky Way band (a tilted ring of stars, thicker on one side)
+    ct, st = math.cos(0.6), math.sin(0.6)
+    for _ in range(SKY_BAND):
+        if random.random() < 0.5:
+            a, spread = random.gauss(2.2, 0.7), 0.13
+        else:
+            a, spread = random.uniform(0, 6.283), 0.07
+        x, y, z = math.cos(a), random.gauss(0, spread), math.sin(a)
+        y, z = y * ct - z * st, y * st + z * ct
+        kind = "old" if random.random() < 0.4 else "field"
+        add_sky(x, y, z, random.choice([1, 1, 2, 2, 3]),
+                star_col(kind, random.uniform(0.45, 0.9)), True)
+    # other spiral galaxies (not in front, and not where the solar system is)
+    made = 0
+    while made < 4:
+        dx, dy, dz = unit_vector()
+        if dz > 0.45:
+            continue
+        if dx * SUN_F[0] + dy * SUN_F[1] + dz * SUN_F[2] > 0.8:
+            continue
+        sky_galaxy((dx, dy, dz), random.uniform(0.6, 0.9),
+                   random.uniform(0.4, 1.3), random.uniform(0, 3), 130)
+        made += 1
+
+def collect_scene():
+    # reads everything you see on screen right now (galaxy, phrase, stars)
+    pts = []
+    for item in cv.find_all():
+        if cv.itemcget(item, "state") == "hidden":
+            continue
+        kind = cv.type(item)
+        if kind == "oval":
+            x0, y0, x1, y1 = cv.coords(item)
+            pts.append(((x0 + x1) / 2, (y0 + y1) / 2, x1 - x0,
+                        cv.itemcget(item, "fill")))
+        elif kind == "polygon":                       # faraway galaxy -> a soft blob
+            x0, y0, x1, y1 = cv.bbox(item)
+            pts.append(((x0 + x1) / 2, (y0 + y1) / 2,
+                        ((x1 - x0) + (y1 - y0)) / 2 * 0.7,
+                        cv.itemcget(item, "fill")))
+    return pts
+
+def render_sky():
+    for s in sky:
+        x, y, z, r, item, hidden = s[:6]
+        x1 = x * CY - z * SY
+        z1 = x * SY + z * CY
+        y2 = y * CP - z1 * SP
+        z2 = y * SP + z1 * CP
+        if z2 < 0.2:                            # behind you: hide it
+            if not hidden:
+                cv.itemconfig(item, state="hidden")
+                s[5] = True
+            continue
+        px = FOCAL * x1 / z2
+        py = -FOCAL * y2 / z2
+        if abs(px) > W / 2 + 20 or abs(py) > H / 2 + 20:
+            if not hidden:
+                cv.itemconfig(item, state="hidden")
+                s[5] = True
+            continue
+        cv.coords(item, px - r, py - r, px + r, py + r)
+        if hidden:
+            cv.itemconfig(item, state="normal")
+            s[5] = False
+
+def do_twinkle():
+    for _ in range(14):
+        s = random.choice(twink)
+        if not s[5]:
+            k = random.uniform(0.4, 1.0)
+            cv.itemconfig(s[4], fill=hexcol(tuple(c * k for c in s[6])))
+
+# ---------- the solar system ----------
+SS = {}
+T0 = 0.0
+
+def ss_pos(R, th, lift=0.0):
+    # a point on an orbit (radius R, angle th) in 3D
+    return lin((1, SS["c"]), (R * math.cos(th), SS["e1"]),
+               (R * math.sin(th), SS["e2"]), (lift, SS["n"]))
+
+def build_solar_system():
+    a = SUN_AT[0]
+    f = SUN_F
+    rt = (math.cos(a), 0.0, -math.sin(a))           # your "right" when facing it
+    up = cross(f, rt)
+    p1 = lin((math.cos(ROLL), rt), (math.sin(ROLL), up))
+    p2 = lin((-math.sin(ROLL), rt), (math.cos(ROLL), up))
+    e1 = p1
+    e2 = lin((math.cos(INCL), p2), (math.sin(INCL), f))   # tilted toward you
+    SS["c"] = lin((SS_DIST, f))
+    SS["e1"], SS["e2"] = e1, e2
+    SS["n"] = cross(e1, e2)
+    SS["g1"] = e1                                   # Saturn's ring is tilted a bit
+    SS["g2"] = lin((math.cos(0.47), e2), (math.sin(0.47), SS["n"]))
+
+    # orbit lines
+    SS["orbit_pts"] = []
+    SS["orbits"] = []
+    for name, R, size, lit, dark, per, ring in PLANETS:
+        SS["orbit_pts"].append([ss_pos(R, 2 * math.pi * k / 48) for k in range(49)])
+        SS["orbits"].append(cv.create_line(0, 0, 1, 1, fill="#2a3144", state="hidden"))
+
+    # asteroid belt between Mars and Jupiter
+    SS["belt"] = []
+    for _ in range(110):
+        au = random.uniform(2.2, 3.2)
+        R = 0.43 + (au - 2.2) * 0.09
+        c = random.uniform(0.35, 0.7)
+        hs = random.choice([0.6, 0.8, 1.0])
+        item = dot(0, 0, 2, (c, c * 0.97, c * 0.9), state="hidden")
+        SS["belt"].append((au, random.uniform(0, 6.283), R,
+                           random.gauss(0, 0.006), item, hs))
+
+    # planets
+    SS["planets"] = []
+    for name, R, size, lit, dark, per, ring in PLANETS:
+        back = cv.create_line(0, 0, 1, 1, fill=RING_COL, state="hidden") if ring else None
+        body = dot(0, 0, 2, dark, state="hidden")
+        shine = dot(0, 0, 2, lit, state="hidden")
+        front = cv.create_line(0, 0, 1, 1, fill=RING_COL, state="hidden") if ring else None
+        label = None
+        if SHOW_LABELS:
+            label = cv.create_text(0, 0, text=name, fill="#8b97b3",
+                                   font=("Arial", 8), anchor="n", state="hidden")
+        SS["planets"].append({"R": R, "size": size, "lit": lit, "dark": dark,
+                              "period": per, "ring": ring,
+                              "th0": random.uniform(0, 6.283),
+                              "back": back, "body": body, "shine": shine,
+                              "front": front, "label": label})
+
+    # the Sun (glow layers, bright center)
+    SS["sun"] = [dot(0, 0, 2, col, state="hidden") for _, col in SUN_LAYERS]
+    SS["sun_label"] = None
+    if SHOW_LABELS:
+        SS["sun_label"] = cv.create_text(0, 0, text="Sun", fill="#8b97b3",
+                                         font=("Arial", 8), anchor="n", state="hidden")
+
+def hide_items(lst):
+    for it in lst:
+        if it is not None:
+            cv.itemconfig(it, state="hidden")
+
+def put_line(item, pts, width):
+    if pts is None or len(pts) < 2:
+        cv.itemconfig(item, state="hidden")
+        return
+    flat = []
+    for q in pts:
+        flat.extend(q)
+    cv.coords(item, *flat)
+    cv.itemconfig(item, state="normal", width=width)
+    cv.tag_raise(item)
+
+def ring_arcs(P, zP, rr):
+    # Saturn's ring, split in the half behind the planet and the half in front
+    pts = []
+    for k in range(RING_N):
+        t = 2 * math.pi * k / RING_N
+        q = lin((1, P), (rr * math.cos(t), SS["g1"]), (rr * math.sin(t), SS["g2"]))
+        x1, y2, z2 = project(*q)
+        if z2 < 0.2:
+            return None, None
+        pts.append((FOCAL * x1 / z2, -FOCAL * y2 / z2, z2 < zP))
+    flags = [p[2] for p in pts]
+    xy = [(p[0], p[1]) for p in pts]
+    if all(flags):
+        return xy + [xy[0]], None
+    if not any(flags):
+        return None, xy + [xy[0]]
+    s = next(k for k in range(RING_N) if flags[k] and not flags[k - 1])
+    order = [(s + k) % RING_N for k in range(RING_N)]
+    fr = [xy[k] for k in order if flags[k]]
+    bk = [xy[k] for k in order if not flags[k]]
+    return [bk[-1]] + fr + [bk[0]], [fr[-1]] + bk + [fr[0]]
+
+def draw_sun(px, py, z2, ok):
+    items = SS["sun"] + [SS["sun_label"]]
+    if not ok or abs(px) > W / 2 + 80 or abs(py) > H / 2 + 80:
+        hide_items(items)
+        return
+    rs = SUN_R * FOCAL / z2
+    for (factor, _), it in zip(SUN_LAYERS, SS["sun"]):
+        rr = max(1.5, rs * factor)
+        cv.coords(it, px - rr, py - rr, px + rr, py + rr)
+        cv.itemconfig(it, state="normal")
+        cv.tag_raise(it)
+    if SS["sun_label"] is not None:
+        cv.coords(SS["sun_label"], px, py + rs * 1.2 + 6)
+        cv.itemconfig(SS["sun_label"], state="normal")
+        cv.tag_raise(SS["sun_label"])
+
+def draw_planet(d, xy, z2, sx, sy, sun_ok):
+    everything = [d["back"], d["body"], d["shine"], d["front"], d["label"]]
+    if z2 < 0.2:
+        hide_items(everything)
+        return
+    px = FOCAL * xy[0] / z2
+    py = -FOCAL * xy[1] / z2
+    if abs(px) > W / 2 + 60 or abs(py) > H / 2 + 60:
+        hide_items(everything)
+        return
+    rp = max(1.3, d["size"] * FOCAL / z2)
+    ux = uy = 0.0
+    if sun_ok:                                      # which side the sunlight comes from
+        ux, uy = sx - px, sy - py
+        nn = math.hypot(ux, uy) or 1.0
+        ux, uy = ux / nn, uy / nn
+    front_pts = back_pts = None
+    if d["ring"]:
+        front_pts, back_pts = ring_arcs(d["P"], z2, d["size"] * 1.9)
+        put_line(d["back"], back_pts, max(1, round(rp * 0.45)))
+    cv.coords(d["body"], px - rp, py - rp, px + rp, py + rp)
+    cv.itemconfig(d["body"], state="normal",
+                  fill=d["lit"] if rp < 2.2 else d["dark"])
+    cv.tag_raise(d["body"])
+    if rp >= 2.2:                                   # lit side facing the Sun
+        cx, cy = px + ux * 0.28 * rp, py + uy * 0.28 * rp
+        rl = rp * 0.72
+        cv.coords(d["shine"], cx - rl, cy - rl, cx + rl, cy + rl)
+        cv.itemconfig(d["shine"], state="normal")
+        cv.tag_raise(d["shine"])
+    else:
+        cv.itemconfig(d["shine"], state="hidden")
+    if d["ring"]:
+        put_line(d["front"], front_pts, max(1, round(rp * 0.45)))
+    if d["label"] is not None:
+        cv.coords(d["label"], px, py + rp + 3)
+        cv.itemconfig(d["label"], state="normal")
+        cv.tag_raise(d["label"])
+
+def update_solar_system():
+    t = time.time() - T0
+    # orbit lines
+    for line, pts in zip(SS["orbits"], SS["orbit_pts"]):
+        flat = []
+        ok = True
+        for p in pts:
+            x1, y2, z2 = project(*p)
+            if z2 < 0.2:
+                ok = False
+                break
+            flat.append(FOCAL * x1 / z2)
+            flat.append(-FOCAL * y2 / z2)
+        if ok:
+            cv.coords(line, *flat)
+            cv.itemconfig(line, state="normal")
+        else:
+            cv.itemconfig(line, state="hidden")
+    # asteroid belt
+    for au, th0, R, lift, item, hs in SS["belt"]:
+        th = th0 + t * 2 * math.pi / (EARTH_YEAR * au ** 1.5)
+        x1, y2, z2 = project(*ss_pos(R, th, lift))
+        if z2 > 0.2:
+            px, py = FOCAL * x1 / z2, -FOCAL * y2 / z2
+            cv.coords(item, px - hs, py - hs, px + hs, py + hs)
+            cv.itemconfig(item, state="normal")
+        else:
+            cv.itemconfig(item, state="hidden")
+    # sun and planets, drawn from far to near
+    cs = project(*SS["c"])
+    sun_ok = cs[2] > 0.2
+    sx = FOCAL * cs[0] / cs[2] if sun_ok else 0.0
+    sy = -FOCAL * cs[1] / cs[2] if sun_ok else 0.0
+    todo = [(cs[2], None, None)]
+    for d in SS["planets"]:
+        th = d["th0"] + t * 2 * math.pi / (EARTH_YEAR * d["period"])
+        d["P"] = ss_pos(d["R"], th)
+        x1, y2, z2 = project(*d["P"])
+        todo.append((z2, d, (x1, y2)))
+    todo.sort(key=lambda q: -q[0])
+    for z2, d, xy in todo:
+        if d is None:
+            draw_sun(sx, sy, z2, sun_ok)
+        else:
+            draw_planet(d, xy, z2, sx, sy, sun_ok)
+
+# ---------- the 360 loop ----------
+def glide():
+    global yaw, pitch, goto
+    ty, tp = goto
+    dy = (ty - yaw + math.pi) % (2 * math.pi) - math.pi
+    dp = tp - pitch
+    yaw += dy * 0.08
+    pitch += dp * 0.08
+    if abs(dy) < 0.003 and abs(dp) < 0.003:
+        goto = None
+
+def go_explore():
+    global explore, T0
+    pts = collect_scene()                       # remember the scene
+    cv.delete("all")                            # clear the animation
+    build_sky()
+    build_solar_system()
+    for cx, cy, size, col in pts:               # pin the scene in front of you
+        x, y = cx / PIN_F, -cy / PIN_F
+        d = math.sqrt(x * x + y * y + 1)
+        add_sky(x / d, y / d, 1 / d, max(1, size), col)
+    explore = True
+    T0 = time.time()
+    hint = cv.create_text(0, -H / 2 + 24,
+                          text="drag: look around  -  scroll: zoom  -  S: solar system  -  G: galaxy",
+                          fill="#8a8aa8", font=("Arial", 11))
+    global yaw
+    while True:
+        if goto is not None and not dragging:
+            glide()
+        elif not dragging:
+            yaw += DRIFT
+        set_cam()
+        render_sky()
+        update_solar_system()
+        do_twinkle()
+        cv.tag_raise(hint)
+        cv.update()
+        time.sleep(0.015)
+
+# ---------- run the animation ----------
+def pause(sec):
+    end = time.time() + sec
+    while time.time() < end and not clicked:
+        cv.update()
+        time.sleep(0.01)
+
+def finish_all():
+    # jumps to the finished picture (used if you click early)
+    update_galaxy(1)
+    update_text(1)
+    set_zoom(ZOOM_END)
+    reveal_deep(1)
+
+def play():
+    cv.update()
+    pause(0.8)                                  # first you see only stars
+
+    start = time.time()
+    while not clicked:                          # galaxy forms, then the phrase
+        t = time.time() - start
+        gp = min(1, t / GALAXY_TIME)
+        tp = max(0, min(1, (t - GALAXY_TIME * TEXT_START) / TEXT_TIME))
+        update_galaxy(gp)
+        if tp > 0:
+            update_text(tp)
+        cv.update()
+        if gp >= 1 and tp >= 1:
+            break
+
+    pause(PAUSE)                                # zoom starts right after the phrase
+
+    start = time.time()
+    while not clicked:                          # zoom out + deep space appears
+        u = min(1, (time.time() - start) / ZOOM_TIME)
+        u = u * u * (3 - 2 * u)                 # smooth start and end
+        set_zoom(ZOOM_START + (ZOOM_END - ZOOM_START) * u)
+        reveal_deep(u)
+        cv.update()
+        if u >= 1:
+            break
+
+    if not clicked:
+        cv.create_text(0, H / 2 - 22, text="click anywhere to explore the cosmos",
+                       fill="#8a8aa8", font=("Arial", 11))
+        while not clicked:                      # wait for the click
+            cv.update()
+            time.sleep(0.02)
+
+    finish_all()
+    go_explore()
+
+try:
+    play()
+except tkinter.TclError:
+    pass                                        # window was closed
