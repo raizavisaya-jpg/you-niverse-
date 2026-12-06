@@ -1,5 +1,5 @@
 {
-  "name": "Celestial Atelier — Interactive Cosmos & Solar System",
+  "name": "you(niverse)",
   "description": "An interactive 360-degree cosmic animation featuring glowing real stars, a spiral galaxy, a luminous Moon, and an accurate Keplerian Solar System.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

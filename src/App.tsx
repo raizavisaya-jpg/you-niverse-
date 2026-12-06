@@ -54,6 +54,7 @@ export default function App() {
   const [paused, setPaused] = useState(false);
   const [selectedBody, setSelectedBody] = useState<ScreenBodyHit | null>(null);
   const [zoomPercent, setZoomPercent] = useState(100);
+  const [welcomeOpen, setWelcomeOpen] = useState(true);
 
   // Mutable animation & camera refs for 60fps loop without React re-renders
   const phaseRef = useRef<Phase>('intro');
@@ -80,6 +81,7 @@ export default function App() {
   const pointerDownPosRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const lastPointerRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const movedDuringDragRef = useRef(false);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
     showLabelsRef.current = showLabels;
@@ -125,19 +127,46 @@ export default function App() {
     setPhase('explore');
   }, []);
 
-  const replayIntro = useCallback(() => {
-    galaxySceneRef.current = createGalaxyScene();
-    introStartRef.current = performance.now();
-    yawRef.current = 0;
-    pitchRef.current = 0;
-    focalRef.current = PIN_FOCAL;
-    gotoRef.current = null;
-    gotoFocalRef.current = null;
-    setSelectedBody(null);
-    setFocusTarget('galaxy');
-    phaseRef.current = 'intro';
-    setPhase('intro');
-  }, []);
+  const handleWelcomeEnter = useCallback(() => {
+  // Restart the intro from the beginning after the visitor enters.
+  galaxySceneRef.current = createGalaxyScene();
+  introStartRef.current = performance.now();
+  lastFrameRef.current = performance.now();
+  phaseRef.current = 'intro';
+  setPhase('intro');
+  setWelcomeOpen(false);
+
+  if (audioRef.current) {
+    audioRef.current.currentTime = 11;
+    audioRef.current.play().catch(console.error);
+  }
+}, []);
+
+const togglePlayback = useCallback(() => {
+  if (paused) {
+    setPaused(false);
+    if (!welcomeOpen) {
+      audioRef.current?.play().catch(console.error);
+    }
+  } else {
+    setPaused(true);
+    audioRef.current?.pause();
+  }
+}, [paused, welcomeOpen]);
+
+const replayIntro = useCallback(() => {
+  galaxySceneRef.current = createGalaxyScene();
+  introStartRef.current = performance.now();
+  yawRef.current = 0;
+  pitchRef.current = 0;
+  focalRef.current = PIN_FOCAL;
+  gotoRef.current = null;
+  gotoFocalRef.current = null;
+  setSelectedBody(null);
+  setFocusTarget('galaxy');
+  phaseRef.current = 'intro';
+  setPhase('intro');
+}, []);
 
   const flyTo = useCallback(
     (target: 'galaxy' | 'moon' | 'solar') => {
@@ -415,6 +444,19 @@ export default function App() {
 
   return (
     <div className="relative w-screen h-screen overflow-hidden bg-[#03030b] select-none">
+      {/* Background music: starts at 0:11 after ENTER and repeats from 0:11 */}
+      <audio
+        ref={audioRef}
+        src="/assets/aistudio/music/background.mp3"
+        preload="auto"
+        onEnded={() => {
+          if (audioRef.current) {
+            audioRef.current.currentTime = 11;
+            audioRef.current.play().catch(console.error);
+          }
+        }}
+      />
+
       {/* Main Full-Viewport Interactive Cosmos Canvas */}
       <canvas
         ref={canvasRef}
@@ -422,13 +464,45 @@ export default function App() {
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onWheel={handleWheel}
-        className={`block w-full h-full touch-none ${
+        className={`block w-full h-full touch-none transition-[filter,transform] duration-1000 ease-in-out ${
+          welcomeOpen ? 'blur-md scale-105' : 'blur-0 scale-100'
+        } ${
           phase === 'explore' ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
         }`}
         aria-label="Interactive 360-degree cosmos, glowing stars, Moon, and Keplerian solar system"
       />
 
-      {/* Minimal Top Bar */}
+      {/* Welcome overlay: the cosmos stays blurred until the visitor enters */}
+      {welcomeOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center px-6 bg-[#03030b]/45 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl border border-white/15 bg-[#090b19]/85 p-8 text-center shadow-2xl shadow-black/40 sm:p-12">
+            <Sparkles className="mx-auto mb-6 h-7 w-7 text-amber-200" />
+            <p className="mb-5 text-xs uppercase tracking-[0.4em] text-slate-400">
+              you(niverse)
+            </p>
+            <h1 className="font-serif-display text-3xl leading-relaxed text-white sm:text-4xl">
+              u've found ur way into
+              <span className="block italic text-amber-100">my mind</span>
+            </h1>
+            <p className="mt-5 text-sm leading-relaxed text-slate-400">
+              one thought of u, one more star would appear
+            </p>
+            <button
+              type="button"
+              onClick={handleWelcomeEnter}
+              className="mt-9 rounded-full border border-amber-100/30 bg-white/10 px-8 py-3 text-sm tracking-widest text-amber-50 transition-all duration-500 hover:scale-105 hover:bg-white/20"
+            >
+              ENTER THE UNIVERSE <span aria-hidden="true">✦</span>
+            </button>
+            <p className="mt-5 text-[10px] uppercase tracking-widest text-slate-500">
+              stay awhile
+            </p>
+          </div>
+        </div>
+      )}
+
+
+            {/* Minimal Top Bar */}
       <header className="pointer-events-none fixed inset-x-0 top-0 z-20 flex items-center justify-between gap-8 px-6 py-4">
         <div className="pointer-events-auto flex items-center gap-3">
           <span className="font-serif-display text-xl font-semibold tracking-wide text-slate-100 whitespace-nowrap shrink-0">
@@ -438,7 +512,7 @@ export default function App() {
 
         <div className="hidden sm:block" />
 
-        <div className="pointer-events-auto flex items-center gap-3 shrink-0">
+        <div className="pointer-events-auto flex items-center gap-2 shrink-0">
           {phase !== 'explore' ? (
             <button
               type="button"
@@ -592,7 +666,7 @@ export default function App() {
             <div className="flex items-center gap-1 pr-2 border-r border-white/10">
               <button
                 type="button"
-                onClick={() => setPaused((p) => !p)}
+                onClick={togglePlayback}
                 className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:text-white hover:bg-white/8 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 title={paused ? 'Resume motion (Space)' : 'Pause motion (Space)'}
               >
